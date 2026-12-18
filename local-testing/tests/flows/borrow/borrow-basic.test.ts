@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { Cl, cvToValue } from '@stacks/transactions';
+import { cvToValue } from '@stacks/transactions';
 import { txOk, txErr, rov, rovOk } from '@clarigen/test';
 
 // Import initialization helpers
@@ -25,7 +25,6 @@ const {
   market,
   sbtc: sbtcToken,
   usdc: usdcToken,
-  vaultSbtc,
   vaultUsdc,
   assets,
 } = contracts;
@@ -285,7 +284,7 @@ describe('Borrow with Pyth Oracles - POC', () => {
     txOk(market.borrow(usdcToken.identifier, borrowAmount, alice, priceFeeds()), alice);
     
     // 4. Query debt BEFORE repayment using market-vault's debtScaled
-    const usdcId = 6n; // USDC asset ID
+    const usdcId = rovOk(assets.getAssetStatus(usdcToken.identifier)).id;
     const aliceObligation = rov(contracts.marketVault.resolve(alice));
     const aliceId = aliceObligation.id;
     const scaledDebtBefore = rov(contracts.marketVault.debtScaled(aliceId, usdcId));
@@ -305,8 +304,8 @@ describe('Borrow with Pyth Oracles - POC', () => {
     // 7. Query debt AFTER repayment
     const scaledDebtAfter = rov(contracts.marketVault.debtScaled(aliceId, usdcId));
     
-    // 8. Verify debt has been reduced
-    
+    // 8. A partial repayment reduces the debt without clearing it.
+    expect(scaledDebtAfter).toBeGreaterThan(0n);
     expect(scaledDebtAfter).toBeLessThan(scaledDebtBefore);
     
     console.log('✓ Successfully repaid half of borrowed USDC');
@@ -333,12 +332,11 @@ describe('Borrow with Pyth Oracles - POC', () => {
     const borrowAmount = 42000000000n; // $42,000
     txOk(market.borrow(usdcToken.identifier, borrowAmount, alice, priceFeeds()), alice);
     
-    // 4. Get Alice's obligation ID for debt queries
-    const MAX_U64 = 18446744073709551615n;
+    // 4. Confirm the USDC debt exists before testing that repayment clears it.
     const aliceObligation = rov(contracts.marketVault.resolve(alice));
     const aliceId = aliceObligation.id;
-    const usdcId = 3n; // USDC asset ID
-    const sbtcId = 2n; // sBTC asset ID
+    const usdcId = rovOk(assets.getAssetStatus(usdcToken.identifier)).id;
+    expect(rov(contracts.marketVault.debtScaled(aliceId, usdcId))).toBeGreaterThan(0n);
     
     // 5. Mint extra USDC to cover any accrued interest
     txOk(usdcToken.mint(500000000n, alice), deployer); // 500 USDC for interest
